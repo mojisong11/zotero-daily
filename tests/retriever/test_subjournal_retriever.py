@@ -50,6 +50,7 @@ SAMPLE_CROSSREF_PNAS = {
                 "author": [{"given": "Ada", "family": "Lovelace"}],
                 "resource": {"primary": {"URL": "https://www.pnas.org/doi/10.1073/pnas.2417269122"}},
                 "link": [],
+                "abstract": "<jats:p>PNAS Crossref abstract.</jats:p>",
             }
         ]
     },
@@ -105,6 +106,7 @@ def test_subjournal_retrieve_and_enrich(config, monkeypatch):
     assert papers[0].abstract == "Europe PMC abstract text."
     assert papers[0].authors == ["Lin Tang"]
     assert papers[1].venue == "Proceedings of the National Academy of Sciences"
+    assert papers[1].abstract == "PNAS Crossref abstract."
 
 
 def test_subjournal_falls_back_to_crossref_abstract(config, monkeypatch):
