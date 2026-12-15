@@ -221,25 +221,61 @@ class SubjournalRetriever(BaseRetriever):
         return specs
 
     def _request_json(self, url: str) -> dict[str, Any]:
-        user_agent = self.retriever_config.get("user_agent") or DEFAULT_USER_AGENT
-        mailto = self.retriever_config.get("mailto") or self.config.email.sender
+        user_agent = (
+            self.retriever_config.get("user_agent")
+            or DEFAULT_USER_AGENT
+        )
+
+        mailto = (
+            self.retriever_config.get("mailto")
+            or self.config.email.sender
+        )
+
         if mailto:
             user_agent = f"{user_agent} (mailto:{mailto})"
 
-        max_attempts = 5
-        timeout = 60
+        max_attempts = 3
+        timeout = (10, 30)
+
         headers = {"User-Agent": user_agent}
+
         for attempt in range(1, max_attempts + 1):
-            response = requests.get(url, headers=headers, timeout=timeout)
-            if response.status_code not in RETRY_STATUSES:
-                response.raise_for_status()
-                return response.json()
 
-            if attempt == max_attempts:
-                response.raise_for_status()
+            try:
+                response = requests.get(
+                    url,
+                    headers=headers,
+                    timeout=timeout,
+                )
 
-            wait_seconds = 10 * attempt
-            logger.warning(f"Temporary HTTP {response.status_code} for {url}. Retry {attempt}/{max_attempts} in {wait_seconds}s.")
+                if response.status_code not in RETRY_STATUSES:
+                    response.raise_for_status()
+                    return response.json()
+
+                if attempt == max_attempts:
+                    response.raise_for_status()
+
+                error_message = f"HTTP {response.status_code}"
+
+            except (
+                requests.exceptions.Timeout,
+                requests.exceptions.ConnectionError,
+                requests.exceptions.JSONDecodeError,
+            ) as exc:
+
+                if attempt == max_attempts:
+                    raise
+
+                error_message = str(exc)
+
+            wait_seconds = min(5 * 2 ** (attempt - 1), 30)
+
+            logger.warning(
+                f"Request failed for {url}: {error_message}. "
+                f"Attempt {attempt}/{max_attempts}. "
+                f"Retrying in {wait_seconds}s."
+            )
+
             sleep(wait_seconds)
 
         raise RuntimeError(f"Failed to retrieve {url}")
@@ -269,7 +305,16 @@ class SubjournalRetriever(BaseRetriever):
                 f"&filter=from-pub-date:{start_date},until-pub-date:{end_date}"
                 f"&rows={rows}"
             )
-            payload = self._request_json(url)
+            try:
+                payload = self._request_json(url)
+
+            except requests.exceptions.RequestException as exc:
+                logger.warning(
+                    f"Crossref query failed for "
+                    f"'{query_title}': {exc}. "
+                    "Skipping this query."
+                )
+                continue
             for item in payload.get("message", {}).get("items", []):
                 container_titles = item.get("container-title") or []
                 if len(container_titles) == 0:
@@ -295,7 +340,14 @@ class SubjournalRetriever(BaseRetriever):
 
         query = quote(f'DOI:"{doi}"')
         url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?query={query}&format=json&resultType=core&pageSize=25"
-        payload = self._request_json(url)
+        try:
+            payload = self._request_json(url)
+        except requests.exceptions.RequestException as exc:
+            logger.warning(
+                f"Europe PMC unavailable for DOI {doi}: {exc}. "
+                "Falling back to Crossref or article metadata."
+            )
+            return None
         results = payload.get("resultList", {}).get("result", [])
         if len(results) == 0:
             return None
