@@ -12,7 +12,7 @@ from .utils import send_email
 from openai import OpenAI
 from tqdm import tqdm
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
+import requests
 
 WEEKDAY_ALIASES = {
     "mon": 0,
@@ -192,7 +192,14 @@ class Executor:
                 )
                 continue
             logger.info(f"Retrieving {source} papers...")
-            papers = retriever.retrieve_papers()
+            try:
+                papers = retriever.retrieve_papers()
+            except requests.exceptions.RequestException as exc:
+                logger.exception(
+                    f"Failed to retrieve {source} papers: {exc}. "
+                    "Continuing with other sources."
+                )
+                continue
             if len(papers) == 0:
                 logger.info(f"No {source} papers found")
                 continue
