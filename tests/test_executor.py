@@ -8,7 +8,8 @@ from omegaconf import OmegaConf
 from zotero_arxiv_daily.executor import Executor, normalize_path_patterns, normalize_schedule_weekdays
 from zotero_arxiv_daily.protocol import CorpusPaper
 
-
+from email import policy
+from email.parser import Parser
 # ---------------------------------------------------------------------------
 # normalize_path_patterns — migrated from test_include_path.py
 # ---------------------------------------------------------------------------
@@ -471,6 +472,12 @@ def test_run_reranks_and_truncates_each_source_separately(config, monkeypatch):
 
     assert len(sent) == 1, "Email should be sent"
     _, _, body = sent[0]
+
+    # Decode the MIME email body before checking HTML content.
+    message = Parser(policy=policy.default).parsestr(body)
+    body = message.get_content()
+
+    # Keep all existing assertions below unchanged.
     assert "Arxiv Papers" in body
     assert "BioRxiv Papers" in body
     assert "Arxiv Paper 1" in body
